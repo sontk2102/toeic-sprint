@@ -67,6 +67,47 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-nav]"); if(b) nav(b.dataset.nav);
 });
 
+const fmtClock=ts=>new Date(ts).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"});
+function resumeBanner(){
+  const d=S.examDraft; if(!d||!d.answers||!d.answers.some(a=>a!=null))return"";
+  const t=TESTS.find(x=>x.id===d.testId); if(!t)return"";
+  const done=d.answers.filter(a=>a!=null).length;
+  return `<div class="resume-banner"><div style="flex:1;min-width:220px">
+    <strong>▶ Bài đang làm dở: ${esc(t.title)}</strong>
+    <div class="small muted">Đã trả lời ${done}/${d.answers.length} câu · chế độ ${esc(d.mode)}${d.savedAt?` · đã lưu ${fmtClock(d.savedAt)}`:""}</div></div>
+    <button class="btn amber" onclick="resumeDraft()">Tiếp tục bài dở</button>
+    <button class="btn ghost" onclick="discardDraft()">Bỏ bài dở</button></div>`;
+}
+window.discardDraft=function(){ S.examDraft=null; persist(); nav(view); };
+window.resumeDraft=function(){
+  const d=S.examDraft; if(!d)return;
+  const t=TESTS.find(x=>x.id===d.testId); if(!t)return;
+  let qs=t.questions.slice();
+  if(d.mode==="listening")qs=qs.filter(q=>q.part<=4);
+  if(d.mode==="reading")qs=qs.filter(q=>q.part>=5);
+  if(d.mode.startsWith("part-"))qs=qs.filter(q=>q.part===+d.mode.slice(5));
+  exam={test:t,mode:d.mode,qs,answers:d.answers,flags:d.flags||{},idx:d.idx||0,
+    remain:d.remain,savedAt:d.savedAt||Date.now(),revealed:{},p7tab:"passage"};
+  touchStreak(); renderExam(); startTimer();
+};
+function todayCard(){
+  const due=allVocab().filter(v=>{const st=S.vocab[v[0]];return st&&st.due<=today();}).length;
+  const acc=partAccuracy();
+  const weak=[1,2,3,4,5,6,7].map(p=>({p,a:acc[p]})).filter(x=>x.a&&x.a.t>=3)
+    .sort((x,y)=>x.a.c/x.a.t-y.a.c/y.a.t)[0];
+  let task;
+  if(S.examDraft&&S.examDraft.answers?.some(a=>a!=null))
+    task={t:"Hoàn thành bài thi đang làm dở",d:"Quay lại đúng câu đang dừng, bài đã tự lưu.",btn:"Tiếp tục bài dở",act:"resumeDraft()"};
+  else if(due>0)
+    task={t:`Ôn ${Math.min(due,10)} thẻ từ vựng đến hạn`,d:"Buổi SRS ngắn 10 thẻ, giữ streak và chống quên.",btn:"Ôn ngay",act:"nav('vocab')"};
+  else if(weak)
+    task={t:`Luyện ${partName(weak.p)}`,d:"Part đang yếu nhất của bạn — 8 câu phản hồi ngay.",btn:"Luyện Part này",act:`nav('practice',${weak.p})`};
+  else
+    task={t:"Làm 1 đề mini 35 câu",d:"Đo điểm ước lượng hiện tại và tìm Part yếu để lên lộ trình 650.",btn:"Làm đề",act:"nav('tests')"};
+  return `<div class="today-card"><span class="chip">Hôm nay học gì</span>
+    <h3 style="margin:.5rem 0 .2rem">${esc(task.t)}</h3><p class="muted" style="margin:0 0 .7rem">${esc(task.d)}</p>
+    <button class="btn amber" onclick="${task.act}">${esc(task.btn)}</button></div>`;
+}
 function viewHome(){
   const acc=partAccuracy();
   const last=S.attempts[S.attempts.length-1];
@@ -82,6 +123,8 @@ function viewHome(){
       <button class="btn ghost" style="color:#fff;border-color:#fff" data-nav="dashboard">Xem lộ trình của tôi</button>
     </div>
   </section>
+  ${resumeBanner()}
+  ${todayCard()}
   <div class="grid cols-4" style="margin-top:1rem">
     <div class="card"><div class="stat-num">${last?last.total:"—"}</div><div class="muted">Điểm ước lượng gần nhất /990</div></div>
     <div class="card"><div class="stat-num">${S.streak.count||0} ngày</div><div class="muted">Chuỗi ngày học</div></div>
@@ -157,11 +200,11 @@ window.startExam=function(id){
   if(draft&&draft.testId===id&&draft.mode===mode&&draft.answers.some(a=>a!=null)
      &&confirm("Bạn có bài đang làm dở của đề/chế độ này. Khôi phục bài dở? (Cancel = làm mới)")){
     exam={test:t,mode,qs,answers:draft.answers,flags:draft.flags||{},idx:draft.idx||0,
-      remain:draft.remain,started:Date.now(),revealed:{}};
+      remain:draft.remain,savedAt:draft.savedAt||Date.now(),revealed:{},p7tab:"passage"};
   }else{
     const minutes=mode==="full"?t.minutes:Math.max(5,Math.round(t.minutes*qs.length/t.questions.length));
     exam={test:t,mode,qs,answers:Array(qs.length).fill(null),flags:{},idx:0,
-      remain:minutes*60,started:Date.now(),revealed:{}};
+      remain:minutes*60,savedAt:Date.now(),revealed:{},p7tab:"passage"};
   }
   touchStreak(); renderExam(); startTimer();
 };
@@ -172,52 +215,104 @@ function startTimer(){
   timerId=setInterval(()=>{
     exam.remain--; saveDraft();
     const el=$("#timer"); if(el){el.textContent=fmtTime(exam.remain);
-      el.classList.toggle("low",exam.remain<120);}
+      const w=timerWarn(exam.remain); el.className="timer "+w.c;
+      const wn=$("#timerNote"); if(wn){wn.textContent=w.t;wn.className="timer-note "+(w.c==="danger"?"diff-bad":"");}}
     if(exam.remain<=0){clearInterval(timerId);toast("Hết giờ — tự nộp bài.");submitExam(true);}
   },1000);
 }
 const fmtTime=s=>`${String(Math.floor(Math.max(0,s)/60)).padStart(2,"0")}:${String(Math.max(0,s)%60).padStart(2,"0")}`;
 function saveDraft(){ if(!exam)return;
+  exam.savedAt=Date.now();
   S.examDraft={testId:exam.test.id,mode:exam.mode,answers:exam.answers,flags:exam.flags,
-    idx:exam.idx,remain:exam.remain}; store.save(); }
+    idx:exam.idx,remain:exam.remain,savedAt:exam.savedAt}; store.save();
+  const el=$("#savedNote"); if(el)el.textContent="✓ Đã lưu "+fmtClock(exam.savedAt); }
+function timerWarn(remain){
+  if(remain<=60)return{t:"Còn dưới 1 phút!",c:"danger"};
+  if(remain<=300)return{t:"Còn dưới 5 phút",c:"danger"};
+  if(remain<=600)return{t:"Còn dưới 10 phút",c:"warn"};
+  return{t:"",c:""};
+}
 function renderExam(){
   const q=exam.qs[exam.idx], i=exam.idx;
   const answered=exam.answers.filter(a=>a!=null).length;
   const revealed=exam.mode==="practice"&&exam.revealed[i];
-  app.innerHTML=`
-  <div class="row"><h2 style="margin:0">${esc(exam.test.title)}</h2><span class="chip">${esc(exam.mode)}</span>
-    <span class="spacer"></span><span class="timer" id="timer">${exam.mode==="practice"?"Luyện tập":fmtTime(exam.remain)}</span></div>
-  <p class="muted">Câu ${i+1}/${exam.qs.length} · Đã trả lời ${answered} · ${partName(q.part)}</p>
-  <div class="exam-layout">
-   <div class="card">
-    ${q.part<=4?`<div class="row"><button class="btn" onclick="speakQuestion(exam.qs[exam.idx])">▶ Nghe câu hỏi</button>
-      <span class="small muted">Script ẩn khi làm bài nghe.</span></div><p></p>`:""}
-    ${q.part>=6?`<div class="passage">${esc(q.prompt)}</div>`:`<h3>${esc(q.prompt)}</h3>`}
-    ${q.choices.map((c,ci)=>{
+  const w=exam.mode==="practice"?{t:"",c:""}:timerWarn(exam.remain);
+  const choices=q.choices.map((c,ci)=>{
       let cls="choice"+(exam.answers[i]===ci?" selected":"");
       if(revealed&&ci===q.ans)cls+=" correct";
       if(revealed&&exam.answers[i]===ci&&ci!==q.ans)cls+=" wrong";
-      return `<button class="${cls}" onclick="pickAnswer(${ci})">
-        <span class="letter">${"ABCD"[ci]}</span><span>${esc(c)}</span></button>`;}).join("")}
-    ${revealed?`<div class="explain"><strong>${exam.answers[i]===q.ans?"✓ Đúng":"✗ Chưa đúng"}.</strong>
+      return `<button class="${cls}" aria-pressed="${exam.answers[i]===ci}" onclick="pickAnswer(${ci})">
+        <span class="letter">${"ABCD"[ci]}</span><span>${esc(c)}</span>
+        ${exam.answers[i]===ci?'<span class="pick">✓ Đã chọn</span>':""}</button>`;}).join("");
+  const explain=revealed?`<div class="explain"><strong>${exam.answers[i]===q.ans?"✓ Đúng":"✗ Chưa đúng"}.</strong>
       ${esc(q.exp)}<br><span class="muted">${esc(q.vi)}</span>
-      ${q.script?`<br><span class="small">Transcript: ${esc(q.script)}</span>`:""}</div>`:""}
-    <div class="row" style="margin-top:1rem">
-      <button class="btn ghost" onclick="goQ(${i-1})" ${i===0?"disabled":""}>← Câu trước</button>
-      <button class="btn ghost" onclick="toggleFlag()">${exam.flags[i]?"★ Bỏ đánh dấu":"☆ Đánh dấu"}</button>
-      <span class="spacer"></span>
-      ${i<exam.qs.length-1?`<button class="btn" onclick="goQ(${i+1})">Câu tiếp →</button>`
-        :`<button class="btn amber" onclick="submitExam()">Nộp bài</button>`}
-    </div>
-    ${i<exam.qs.length-1?`<p><button class="btn amber" onclick="submitExam()">Nộp bài ngay</button></p>`:""}
-   </div>
-   <div class="card"><h3>Điều hướng câu</h3>
-     <div class="qnav">${exam.qs.map((qq,qi)=>`<button class="${exam.answers[qi]!=null?"answered":""} ${exam.flags[qi]?"flagged":""} ${qi===i?"current":""}"
-       onclick="goQ(${qi})" title="${partName(qq.part)}">${qi+1}</button>`).join("")}</div>
-     <p class="small muted">Ô xanh = đã trả lời · viền vàng = đánh dấu xem lại.</p>
-   </div>
-  </div>`;
+      ${q.script?`<br><span class="small">Transcript: ${esc(q.script)}</span>`:""}</div>`:"";
+  app.innerHTML=`
+  <div class="exam-top">
+    <strong>${partName(q.part)}</strong>
+    <span class="muted">Câu ${i+1}/${exam.qs.length}</span>
+    <span class="progress prog" aria-label="Tiến độ trả lời"><i style="width:${answered/exam.qs.length*100}%"></i></span>
+    <span class="small muted">${answered}/${exam.qs.length} đã trả lời</span>
+    <span class="timer ${w.c}" id="timer">${exam.mode==="practice"?"Luyện tập":fmtTime(exam.remain)}</span>
+    <span class="timer-note" id="timerNote">${w.t}</span>
+    <span class="saved-note" id="savedNote">✓ Đã lưu ${fmtClock(exam.savedAt||Date.now())}</span>
+    <button class="btn ghost" style="min-height:48px" onclick="openSheet()">☰ Danh sách câu</button>
+  </div>
+  <p class="muted small" style="margin:.6rem 0">${esc(exam.test.title)} · chế độ ${esc(exam.mode)}</p>
+  <div class="card exam-card" data-p7="${exam.p7tab||"passage"}">
+    ${q.part<=4?`<div class="row"><button class="btn" style="min-height:52px" onclick="speakQuestion(exam.qs[exam.idx])">▶ Nghe câu hỏi</button>
+      <span class="small muted">Script ẩn khi làm bài nghe.</span></div><p></p>`:""}
+    ${q.part===7?`<div class="seg p7tabs" role="tablist">
+      <button class="${exam.p7tab!=="questions"?"on":""}" onclick="exam.p7tab='passage';renderExam()">Bài đọc</button>
+      <button class="${exam.p7tab==="questions"?"on":""}" onclick="exam.p7tab='questions';renderExam()">Câu hỏi</button></div>`:""}
+    ${q.part>=6?`<div class="passage p7-passage">${esc(q.prompt)}</div>
+      <div class="p7-questions">${choices}${explain}</div>`
+      :`<h3>${esc(q.prompt)}</h3>${choices}${explain}`}
+  </div>
+  <div class="exam-bottom">
+    <button class="btn ghost" onclick="goQ(${i-1})" ${i===0?"disabled":""}>← Câu trước</button>
+    <button class="btn ghost" aria-pressed="${!!exam.flags[i]}" onclick="toggleFlag()">${exam.flags[i]?"★ Đã đánh dấu":"☆ Đánh dấu"}</button>
+    ${i<exam.qs.length-1?`<button class="btn" onclick="goQ(${i+1})">Câu tiếp →</button>`
+      :`<button class="btn amber" onclick="confirmSubmit()">Nộp bài</button>`}
+  </div>
+  <p style="margin-top:.8rem"><button class="btn amber" style="min-height:52px" onclick="confirmSubmit()">Nộp bài</button></p>
+  <div id="sheetRoot"></div><div id="modalRoot"></div>`;
 }
+window.openSheet=function(){
+  const parts=[...new Set(exam.qs.map(q=>q.part))];
+  $("#sheetRoot").innerHTML=`<div class="sheet-back" onclick="if(event.target===this)closeSheet()">
+   <div class="sheet" role="dialog" aria-label="Danh sách câu hỏi">
+    <div class="row"><h3 style="margin:0">Danh sách câu</h3><span class="spacer"></span>
+      <button class="btn ghost" style="min-height:48px" onclick="closeSheet()">Đóng ✕</button></div>
+    <div class="legend">
+      <span class="lg-cur"><i></i>Câu hiện tại</span>
+      <span class="lg-ans"><i></i>Đã trả lời</span>
+      <span><i></i>Chưa trả lời</span>
+      <span class="lg-flag"><i></i>★ Đánh dấu</span>
+    </div>
+    ${parts.map(part=>`<h4>${partName(part)}</h4><div class="qnav">
+      ${exam.qs.map((qq,qi)=>qq.part!==part?"":`<button class="${exam.answers[qi]!=null?"answered":""} ${exam.flags[qi]?"flagged":""} ${qi===exam.idx?"current":""}"
+        onclick="closeSheet();goQ(${qi})" aria-label="Câu ${qi+1}${exam.answers[qi]!=null?", đã trả lời":", chưa trả lời"}${exam.flags[qi]?", đã đánh dấu":""}">${qi+1}${exam.flags[qi]?'<span class="flagdot">★</span>':""}</button>`).join("")}
+    </div>`).join("")}
+   </div></div>`;
+};
+window.closeSheet=function(){ const r=$("#sheetRoot"); if(r)r.innerHTML=""; };
+window.confirmSubmit=function(){
+  const blank=exam.answers.filter(a=>a==null).length;
+  const flagged=Object.values(exam.flags).filter(Boolean).length;
+  const answered=exam.qs.length-blank;
+  $("#modalRoot").innerHTML=`<div class="modal-back" onclick="if(event.target===this)closeModal()">
+   <div class="modal" role="dialog" aria-label="Xác nhận nộp bài">
+    <h3>Nộp bài?</h3>
+    <p>Đã trả lời <strong>${answered}/${exam.qs.length}</strong> câu.<br>
+    Chưa trả lời: <strong>${blank}</strong> câu · Đánh dấu xem lại: <strong>${flagged}</strong> câu.</p>
+    ${blank?'<p class="muted small">Câu chưa trả lời sẽ tính là sai. Bạn vẫn có thể quay lại làm tiếp.</p>':""}
+    <div class="row">
+      <button class="btn ghost" style="min-height:52px;flex:1" onclick="closeModal()">Làm tiếp</button>
+      <button class="btn amber" style="min-height:52px;flex:1" onclick="closeModal();submitExam(true)">Nộp bài ngay</button>
+    </div></div></div>`;
+};
+window.closeModal=function(){ const r=$("#modalRoot"); if(r)r.innerHTML=""; };
 window.pickAnswer=function(ci){
   exam.answers[exam.idx]=ci;
   if(exam.mode==="practice") exam.revealed[exam.idx]=true;
@@ -227,8 +322,6 @@ window.goQ=function(i){ if(i<0||i>=exam.qs.length)return; exam.idx=i; saveDraft(
 window.toggleFlag=function(){ exam.flags[exam.idx]=!exam.flags[exam.idx]; saveDraft(); renderExam(); };
 window.submitExam=function(auto){
   if(!exam)return;
-  const blank=exam.answers.filter(a=>a==null).length;
-  if(!auto&&blank&&!confirm(`Còn ${blank} câu chưa trả lời. Nộp bài luôn?`))return;
   clearInterval(timerId);
   const byPart={}; let lc=0,lt=0,rc=0,rt=0;
   exam.qs.forEach((q,i)=>{
@@ -240,41 +333,93 @@ window.submitExam=function(auto){
   const attempt={testId:exam.test.id,title:exam.test.title,mode:exam.mode,date:new Date().toISOString(),
     listening,reading,total:listening+reading,byPart,lc,lt,rc,rt};
   S.attempts.push(attempt); S.examDraft=null; persist(); touchStreak();
-  const qs=exam.qs, answers=exam.answers; exam=null;
-  renderResult(attempt,qs,answers);
+  const qs=exam.qs, answers=exam.answers, flags=exam.flags; exam=null;
+  renderResult(attempt,qs,answers,flags);
 };
-function renderResult(a,qs,answers){
-  const weak=Object.entries(a.byPart).map(([p,v])=>({p:+p,rate:v.t?v.c/v.t:1}))
-    .sort((x,y)=>x.rate-y.rate)[0];
-  app.innerHTML=`<h1>Kết quả: ${a.total}/990 <span class="chip">ước lượng</span></h1>
+let review={filter:"focus",seen:{},qs:[],answers:[],flags:{},attempt:null};
+function weakPartPick(a){
+  // Chọn Part luyện tiếp: sai nhiều + cải thiện nhanh + lộ trình 650, không chỉ % thấp nhất
+  const quick={5:3,2:2.5,1:2,6:1.5,3:1,4:1,7:0.5}; // Part cải thiện nhanh hơn khi luyện ngắn hạn
+  const gapL=Math.max(0,(S.goal.score/2)-(a.listening||0)), gapR=Math.max(0,(S.goal.score/2)-(a.reading||0));
+  const rows=Object.entries(a.byPart).map(([p,v])=>{
+    p=+p; const wrong=v.t-v.c, rate=v.t?v.c/v.t:1;
+    const skillGap=p<=4?gapL:gapR;
+    const score=wrong*2+(1-rate)*5+(quick[p]||1)+Math.min(3,skillGap/50);
+    return {p,c:v.c,t:v.t,wrong,rate,score};
+  }).filter(r=>r.wrong>0).sort((x,y)=>y.score-x.score);
+  return rows[0]||null;
+}
+function renderResult(a,qs,answers,flags){
+  review={filter:"focus",seen:{},qs,answers,flags:flags||{},attempt:a};
+  const weak=weakPartPick(a);
+  const wrongCount=qs.filter((q,i)=>answers[i]!==q.ans).length;
+  app.innerHTML=`<h1>Kết quả: ${a.total}/990 <span class="chip">điểm ước lượng</span></h1>
+  <p class="muted">Mini test ${qs.length} câu — độ tin cậy thấp hơn đề đầy đủ 200 câu, dùng để định hướng luyện tập chứ không thay điểm thi thật.</p>
   <div class="grid cols-3">
-    <div class="card"><div class="stat-num">${a.listening||"—"}</div><div class="muted">Listening /495 (${a.lc}/${a.lt} câu)</div></div>
-    <div class="card"><div class="stat-num">${a.reading||"—"}</div><div class="muted">Reading /495 (${a.rc}/${a.rt} câu)</div></div>
+    <div class="card"><div class="stat-num">${a.listening||"—"}</div><div class="muted">Listening ước lượng /495 (đúng ${a.lc}/${a.lt} câu)</div></div>
+    <div class="card"><div class="stat-num">${a.reading||"—"}</div><div class="muted">Reading ước lượng /495 (đúng ${a.rc}/${a.rt} câu)</div></div>
     <div class="card"><div class="stat-num">${a.total}</div><div class="muted">Tổng ước lượng /990 · Mục tiêu ${S.goal.score}</div>
       <div class="progress"><i style="width:${Math.min(100,a.total/990*100)}%"></i></div></div>
   </div>
-  <div class="card" style="margin-top:1rem"><h3>Tỷ lệ đúng từng Part</h3>
+  <div class="card" style="margin-top:1rem"><h3>Đúng từng Part</h3>
   ${Object.entries(a.byPart).map(([p,v])=>`<div class="row"><span style="min-width:190px">${partName(+p)}</span>
     <span class="progress" style="flex:1"><i style="width:${v.t?v.c/v.t*100:0}%"></i></span>
-    <strong>${v.c}/${v.t}</strong></div>`).join("")}
-  ${weak?`<p>Part yếu nhất: <strong>${partName(weak.p)}</strong></p>
-    <button class="btn" onclick="nav('practice',${weak.p})">Luyện ngay Part này</button>`:""}
-  <button class="btn ghost" data-nav="vocab">Ôn giỏ từ vựng</button></div>
-  <h2 style="margin-top:1.4rem">Chữa từng câu</h2>
-  ${qs.map((q,i)=>{const ok=answers[i]===q.ans;
+    <strong>đúng ${v.c}/${v.t}</strong></div>`).join("")}
+  ${weak?`<p style="margin-top:1rem">Bước tiếp theo nên làm nhất: <strong>${partName(weak.p)}</strong>
+      — sai ${weak.wrong}/${weak.t} câu, đây là Part gỡ điểm nhanh trên lộ trình ${S.goal.score} của bạn.</p>
+    <div class="row">
+      <button class="btn amber" style="min-height:54px" onclick="nav('practice',${weak.p})">▶ Luyện ngay ${partName(weak.p)}</button>
+      <button class="btn ghost" style="min-height:54px" onclick="document.getElementById('reviewBox').scrollIntoView({behavior:'smooth'})">Chữa ${wrongCount} câu sai</button>
+      <button class="btn ghost" style="min-height:54px" data-nav="vocab">Ôn từ SRS</button>
+    </div>`:`<p>🎉 Đúng hết — thử đề còn lại hoặc luyện Part 7 nâng cao.</p>
+    <button class="btn amber" data-nav="tests">Làm đề khác</button>`}
+  </div>
+  <div id="reviewBox"></div>`;
+  renderReview();
+}
+function renderReview(){
+  const {qs,answers,flags}=review;
+  const idxs=qs.map((q,i)=>i).filter(i=>{
+    const ok=answers[i]===qs[i].ans;
+    if(review.filter==="focus")return !ok||flags[i];
+    if(review.filter==="wrong")return !ok;
+    if(review.filter==="flagged")return !!flags[i];
+    return true;
+  });
+  const seenCount=idxs.filter(i=>review.seen[i]).length;
+  $("#reviewBox").innerHTML=`
+  <h2 style="margin-top:1.4rem">Chữa bài</h2>
+  <div class="row review-filters">
+    ${[["focus","Sai + đánh dấu"],["wrong","Chỉ câu sai"],["flagged","Chỉ đánh dấu"],["all","Tất cả"]].map(([f,l])=>
+      `<button class="btn ${review.filter===f?"":"ghost"}" onclick="review.filter='${f}';renderReview()">${l}</button>`).join("")}
+    <span class="spacer"></span>
+    <span class="muted">Đã chữa <strong>${seenCount}/${idxs.length}</strong> câu</span>
+  </div>
+  <div class="progress" style="margin:.6rem 0 1rem"><i style="width:${idxs.length?seenCount/idxs.length*100:100}%"></i></div>
+  ${idxs.length?idxs.map(i=>{const q=qs[i],ok=answers[i]===q.ans;
     const words=allVocab().filter(v=>(q.prompt+" "+q.choices.join(" ")+" "+(q.script||""))
       .toLowerCase().includes(v[0])).slice(0,3);
     return `<div class="card" style="margin-bottom:.8rem">
-    <span class="chip ${ok?"teal":""}">${ok?"✓ Đúng":"✗ Sai"}</span> <strong>Câu ${i+1} · ${partName(q.part)}</strong>
+    <span class="chip ${ok?"teal":""}">${ok?"✓ Đúng":"✗ Sai"}</span>${flags[i]?' <span class="chip">★ Đã đánh dấu</span>':""}
+    <strong> Câu ${i+1} · ${partName(q.part)}</strong>
     ${q.script?`<p class="small muted">Transcript: ${esc(q.script)}</p>`:""}
     <p>${esc(q.prompt)}</p>
     ${q.choices.map((c,ci)=>`<div class="choice ${ci===q.ans?"correct":answers[i]===ci?"wrong":""}" style="cursor:default">
-      <span class="letter">${"ABCD"[ci]}</span><span>${esc(c)}${ci===q.ans?" ✓":answers[i]===ci?" ← bạn chọn":""}</span></div>`).join("")}
+      <span class="letter">${"ABCD"[ci]}</span><span>${esc(c)}${ci===q.ans?" ✓ đáp án đúng":answers[i]===ci?" ← bạn chọn":""}</span></div>`).join("")}
     <div class="explain">${esc(q.exp)}<br><span class="muted">${esc(q.vi)}</span></div>
-    ${words.length?`<p class="small">Từ trong câu: ${words.map(v=>
-      `<button class="linklike" onclick="addBasket('${esc(v[0])}')">${esc(v[0])} + giỏ từ</button>`).join(" · ")}</p>`:""}
-    </div>`;}).join("")}`;
+    <div class="row" style="margin-top:.6rem">
+      <button class="btn ghost seen-btn" style="min-height:48px" aria-pressed="${!!review.seen[i]}"
+        onclick="review.seen[${i}]=!review.seen[${i}];renderReview()">${review.seen[i]?"✓ Đã chữa xong":"Đánh dấu đã chữa"}</button>
+      ${words.map(v=>`<button class="btn ghost" style="min-height:48px" onclick="addToSrs('${esc(v[0])}')">+ SRS: ${esc(v[0])}</button>`).join("")}
+    </div></div>`;}).join("")
+  :'<div class="card"><p class="muted">Không có câu nào trong bộ lọc này. 🎉</p></div>'}`;
 }
+window.renderReview=renderReview; window.review=review;
+window.addToSrs=function(w){
+  if(!S.basket.includes(w))S.basket.push(w);
+  if(!S.vocab[w])S.vocab[w]={ease:2.5,interval:0,due:today(),state:"learning"};
+  persist(); toast(`Đã thêm "${w}" vào SRS — ôn ngay hôm nay.`);
+};
 window.addBasket=function(w){
   if(!S.basket.includes(w))S.basket.push(w);
   persist(); toast(`Đã thêm "${w}" vào giỏ từ.`);
@@ -327,33 +472,50 @@ window.pickPractice=function(ci){
 window.nextPractice=function(){ practice.idx++; practice.picked=null; viewPractice(); };
 
 /* ---------- Từ vựng SRS ---------- */
-let vocabState={queue:[],idx:0,flipped:false,dir:"en-vi",topic:"Tất cả"};
+let vocabState={queue:[],idx:0,flipped:false,dir:"en-vi",topic:"Tất cả",size:10,lastRate:null,done:false};
+function srsIntervals(word){
+  const prev=S.vocab[word]||{ease:2.5,interval:0};
+  return [0,1,3,Math.max(7,Math.round((prev.interval||3)*prev.ease))];
+}
+const intervalLabel=d=>d===0?"học lại trong buổi này":d===1?"mai ôn lại":d+" ngày nữa";
 function buildVocabQueue(){
   const t=today(), vocab=allVocab();
   const due=vocab.filter(v=>S.vocab[v[0]]&&S.vocab[v[0]].due<=t);
-  const fresh=vocab.filter(v=>!S.vocab[v[0]]);
-  const basketWords=vocab.filter(v=>S.basket.includes(v[0])&&!due.includes(v));
-  vocabState.queue=[...due,...basketWords,...fresh.slice(0,Math.max(0,(S.goal.newPerDay||20)-due.length))];
-  vocabState.idx=0; vocabState.flipped=false;
+  const basketWords=vocab.filter(v=>S.basket.includes(v[0])&&!due.includes(v)&&!S.vocab[v[0]]);
+  const fresh=vocab.filter(v=>!S.vocab[v[0]]&&!basketWords.includes(v));
+  const pool=[...due,...basketWords,...fresh];
+  vocabState.queue=pool.slice(0,vocabState.size).map(v=>({v,kind:S.vocab[v[0]]?"ôn":"mới"}));
+  vocabState.idx=0; vocabState.flipped=false; vocabState.lastRate=null; vocabState.done=false;
+}
+function nextDueText(){
+  const dues=Object.values(S.vocab).map(x=>x.due).filter(d=>d>today()).sort();
+  return dues.length?`Lần ôn tiếp theo: ${dues[0]}.`:"Chưa có lịch ôn sắp tới.";
 }
 function viewVocab(){
-  if(!vocabState.queue.length) buildVocabQueue();
+  if(!vocabState.queue.length&&!vocabState.done) buildVocabQueue();
   const topics=["Tất cả",...new Set(allVocab().map(v=>v[5]))];
   const learned=Object.keys(S.vocab).length;
   const hard=allVocab().filter(v=>S.vocab[v[0]]&&S.vocab[v[0]].ease<2.2);
-  const cur=vocabState.queue[vocabState.idx];
+  const entry=vocabState.queue[vocabState.idx];
+  const cur=entry?entry.v:null;
+  const total=vocabState.queue.length;
   app.innerHTML=`<h1>Từ vựng & ôn SRS</h1>
   <p class="muted">${allVocab().length} từ · đã học ${learned} · giỏ từ ${S.basket.length} ·
   từ hay quên ${hard.length} · mục tiêu ${S.goal.newPerDay} từ mới/ngày</p>
   <div class="row">
+    <span class="small muted">Buổi học:</span>
+    <span class="seg">${[5,10,20].map(n=>`<button class="${vocabState.size===n?"on":""}"
+      onclick="vocabState.size=${n};buildVocabQueue();viewVocab()">${n} thẻ</button>`).join("")}</span>
     <label>Chiều học <select id="dirSel" onchange="vocabState.dir=this.value;vocabState.flipped=false;viewVocab()">
       <option value="en-vi" ${vocabState.dir==="en-vi"?"selected":""}>Anh → Việt</option>
       <option value="vi-en" ${vocabState.dir==="vi-en"?"selected":""}>Việt → Anh</option></select></label>
-    <label>Chủ đề <select onchange="vocabState.topic=this.value">${topics.map(t=>
+    <label>Chủ đề <select onchange="vocabState.topic=this.value;viewVocab()">${topics.map(t=>
       `<option ${vocabState.topic===t?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
-    <button class="btn ghost" onclick="buildVocabQueue();viewVocab()">Làm mới hàng đợi ôn</button>
   </div>
+  ${total?`<p class="muted" style="margin:.8rem 0 .3rem">Buổi ${vocabState.size} thẻ · đã xong ${Math.min(vocabState.idx,total)}/${total}</p>
+  <div class="progress"><i style="width:${total?Math.min(vocabState.idx,total)/total*100:0}%"></i></div>`:""}
   ${cur?`<div class="card flashcard" style="margin-top:1rem" onclick="vocabState.flipped=!vocabState.flipped;viewVocab()" role="button" aria-label="Lật thẻ">
+    <span class="chip ${entry.kind==="mới"?"":"teal"}">${entry.kind==="mới"?"Từ mới":"Ôn lại"}</span>
     ${!vocabState.flipped
       ? (vocabState.dir==="en-vi"
           ? `<div><div class="word">${esc(cur[0])}</div><div class="muted">${esc(cur[2])} · ${esc(cur[1])} · ${esc(cur[5])}</div>
@@ -364,13 +526,17 @@ function viewVocab(){
       : `<div><div class="word">${esc(cur[0])}</div><div>${esc(cur[2])} · ${esc(cur[1])}</div>
          <h3>${esc(cur[3])}</h3><p class="muted">${esc(cur[4])}</p></div>`}
   </div>
-  <p class="muted">Thẻ ${vocabState.idx+1}/${vocabState.queue.length} — bạn nhớ từ này mức nào?</p>
+  <p class="muted">Thẻ ${vocabState.idx+1}/${total} (${entry.kind}) — bạn nhớ từ này mức nào?</p>
   <div class="rate-row">
-    ${[["Quên","ôn lại mai"],["Khó","1 ngày"],["Tốt","3 ngày"],["Dễ","7 ngày+"]].map(([l,d],i)=>
-      `<button class="btn ${i===0?"danger":i===3?"amber":"ghost"}" onclick="rateVocab(${i})">${l}<br><small>${d}</small></button>`).join("")}
+    ${["Học lại","Khó","Tốt","Dễ"].map((l,i)=>
+      `<button class="btn ${i===0?"danger":i===3?"amber":"ghost"}" onclick="rateVocab(${i})">${l}<br><small>${intervalLabel(srsIntervals(cur[0])[i])}</small></button>`).join("")}
   </div>`
-  :`<div class="card" style="margin-top:1rem"><h3>🎉 Hết hàng đợi hôm nay</h3>
-     <p class="muted">Đã ôn xong các từ đến hạn. Mai quay lại để giữ streak nhé.</p></div>`}
+  :`<div class="card" style="margin-top:1rem"><h3>🎉 Hết thẻ của buổi này</h3>
+     <p class="muted">${nextDueText()} Gợi ý tiếp theo: làm 1 đề mini hoặc nghe chép 5 câu để dùng từ vừa học.</p>
+     <div class="row"><button class="btn" onclick="buildVocabQueue();viewVocab()">Học buổi nữa</button>
+     <button class="btn ghost" data-nav="tests">Làm đề mini</button>
+     <button class="btn ghost" data-nav="dictation">Nghe chép</button></div></div>`}
+  ${vocabState.lastRate?`<p><button class="btn ghost" style="min-height:48px" onclick="undoRate()">↩ Hoàn tác lần chấm vừa rồi (${esc(vocabState.lastRate.word)})</button></p>`:""}
   <h2 style="margin-top:1.6rem">Giỏ từ của bạn</h2>
   <div class="card">${S.basket.length?S.basket.map(w=>{
       const v=allVocab().find(x=>x[0]===w);
@@ -387,16 +553,27 @@ function viewVocab(){
 }
 window.vocabState=vocabState;
 window.rateVocab=function(level){
-  const cur=vocabState.queue[vocabState.idx]; if(!cur)return;
-  const prev=S.vocab[cur[0]]||{ease:2.5,interval:0};
-  const intervals=[1,1,3,Math.max(7,Math.round((prev.interval||3)*prev.ease))];
-  const ease=Math.max(1.3,Math.min(2.8,prev.ease+(level-2)*0.15));
-  const due=new Date(Date.now()+intervals[level]*864e5).toISOString().slice(0,10);
+  const entry=vocabState.queue[vocabState.idx]; if(!entry)return;
+  const cur=entry.v;
+  const prev=S.vocab[cur[0]]?{...S.vocab[cur[0]]}:null;
+  const intervals=srsIntervals(cur[0]);
+  const prevEase=(prev||{ease:2.5}).ease;
+  const ease=Math.max(1.3,Math.min(2.8,prevEase+(level-2)*0.15));
+  const due=new Date(Date.now()+Math.max(1,intervals[level])*864e5).toISOString().slice(0,10);
   S.vocab[cur[0]]={ease,interval:intervals[level],due,state:level===0?"learning":"review"};
+  vocabState.lastRate={word:cur[0],prev,idx:vocabState.idx};
   persist(); touchStreak();
+  if(level===0)vocabState.queue.push({v:cur,kind:"ôn"}); // học lại trong buổi
   vocabState.idx++; vocabState.flipped=false;
-  if(vocabState.idx>=vocabState.queue.length){vocabState.queue=[];toast("Hoàn thành buổi ôn từ vựng!");}
+  if(vocabState.idx>=vocabState.queue.length){vocabState.done=true;toast("Hoàn thành buổi ôn từ vựng!");}
   viewVocab();
+};
+window.undoRate=function(){
+  const last=vocabState.lastRate; if(!last)return;
+  if(last.prev)S.vocab[last.word]=last.prev; else delete S.vocab[last.word];
+  vocabState.idx=last.idx; vocabState.flipped=true; vocabState.done=false;
+  vocabState.lastRate=null; persist(); viewVocab();
+  toast("Đã hoàn tác lần chấm.");
 };
 window.removeBasket=function(w){ S.basket=S.basket.filter(x=>x!==w); persist(); viewVocab(); };
 
@@ -411,6 +588,7 @@ function viewDictation(){
   <div class="card">
     <div class="row">
       <button class="btn" onclick="speak(DICTATION[${dict.idx%DICTATION.length}],${dict.rate})">▶ Nghe câu</button>
+      <button class="btn ghost" style="min-height:48px" onclick="replayDictTail()">↩ Nghe lại ~3 giây cuối</button>
       <label>Tốc độ <select onchange="dict.rate=+this.value;viewDictation()">
         ${[0.7,0.85,1,1.15].map(r=>`<option value="${r}" ${dict.rate===r?"selected":""}>${r}x</option>`).join("")}</select></label>
       <label>Ẩn chữ <select onchange="dict.hide=+this.value;viewDictation()">
@@ -427,6 +605,10 @@ function viewDictation(){
   </div>`;
 }
 window.dict=dict;
+window.replayDictTail=function(){
+  const words=DICTATION[dict.idx%DICTATION.length].split(" ");
+  speak(words.slice(-7).join(" "),dict.rate); // TTS không tua được, đọc lại đoạn cuối ~3 giây
+};
 window.checkDictation=function(){
   const sentence=DICTATION[dict.idx%DICTATION.length];
   const norm=s=>s.toLowerCase().replace(/[^a-z0-9' ]/g,"").split(/\s+/).filter(Boolean);
@@ -451,8 +633,8 @@ function viewSpeaking(){
   const list=sw.tab==="speaking"?SPEAKING.filter(p=>p.part===sw.part):WRITING.filter(p=>p.part===sw.part);
   const item=list[sw.idx%list.length];
   const maxPart=sw.tab==="speaking"?5:3;
-  app.innerHTML=`<h1>Nói & Viết — chấm mô phỏng</h1>
-  <p class="muted">Chấm rule-based tại máy (độ dài, đa dạng từ, cấu trúc), <strong>không phải AI thật</strong>
+  app.innerHTML=`<h1>Nói & Viết — chấm thử</h1>
+  <p class="muted"><span class="chip">Chấm thử</span> Rule-based tại máy (độ dài, đa dạng từ, cấu trúc), <strong>không phải AI thật</strong>, điểm chỉ là khoảng tham khảo
   và không giả vờ nghe hiểu. Speaking có ghi âm/nghe lại nếu trình duyệt hỗ trợ.</p>
   <div class="row">
     <button class="btn ${sw.tab==="speaking"?"":"ghost"}" onclick="sw.tab='speaking';sw.part=1;sw.idx=0;sw.result=null;viewSpeaking()">Speaking</button>
@@ -471,9 +653,9 @@ function viewSpeaking(){
     </div><p class="small muted">Shadowing: nghe đề mẫu → ghi âm đọc theo → nghe lại so sánh.</p>`:""}
     <label>${sw.tab==="speaking"?"Transcript / nội dung bạn nói (gõ lại hoặc dùng nhận dạng giọng nói của trình duyệt nếu có)":"Bài viết của bạn"}
       <textarea id="swText" placeholder="Viết/nói bằng tiếng Anh…"></textarea></label>
-    <p class="row"><button class="btn amber" onclick="gradeSW()">Chấm mô phỏng</button>
+    <p class="row"><button class="btn amber" onclick="gradeSW()">Chấm thử</button>
     <button class="btn ghost" onclick="sw.idx++;sw.result=null;viewSpeaking()">Đề tiếp →</button></p>
-    ${sw.result?`<div class="explain"><strong>Điểm mô phỏng: ${sw.result.score}/10</strong>
+    ${sw.result?`<div class="explain"><strong>Điểm chấm thử: khoảng ${Math.max(0,sw.result.score-1)}–${Math.min(10,sw.result.score+1)}/10</strong> <span class="muted small">(ước lượng thô, không phải điểm chính thức)</span>
       <ul>${sw.result.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>
       <p><strong>Gợi ý viết lại/nói lại:</strong> ${esc(sw.result.rewrite)}</p></div>`:""}
   </div>`;
@@ -535,7 +717,7 @@ function viewDashboard(){
   const acc=partAccuracy();
   const weak=[1,2,3,4,5,6,7].map(p=>({p,a:acc[p]}))
     .filter(x=>x.a&&x.a.t>=3).sort((x,y)=>x.a.c/x.a.t-y.a.c/y.a.t)[0];
-  app.innerHTML=`<h1>Tiến độ & lộ trình</h1>
+  app.innerHTML=`<h1>Tiến độ & lộ trình</h1>${resumeBanner()}
   <div class="grid cols-3">
     <div class="card"><div class="stat-num">${S.streak.count||0}</div><div class="muted">Streak ngày học</div></div>
     <div class="card"><div class="stat-num">${Object.keys(S.vocab).length}/${allVocab().length}</div><div class="muted">Từ đã vào SRS</div></div>

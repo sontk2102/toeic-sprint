@@ -26,17 +26,24 @@ python3 server.py
 ## Tính năng
 
 - **Thi thử**: 2 đề mini đủ 7 Part (35 câu/đề), chế độ Full / riêng Listening /
-  riêng Reading / theo Part / Luyện tập xem giải thích ngay. Đồng hồ đếm ngược,
-  điều hướng câu, đánh dấu câu, tự lưu bài dở, hết giờ tự nộp.
-- **Chấm điểm ước lượng thang 990** tách Listening/Reading, tỷ lệ đúng từng Part,
-  chữa từng câu kèm dịch + giải thích + transcript, thêm từ vào giỏ từ.
+  riêng Reading / theo Part / Luyện tập xem giải thích ngay. Màn làm bài có thanh
+  trên cố định (Part, tiến độ, đồng hồ cảnh báo 10/5/1 phút, "Đã lưu + giờ"),
+  thanh dưới Câu trước/Đánh dấu/Câu tiếp, danh sách câu bottom sheet nhóm theo
+  Part, xác nhận nộp tóm tắt câu chưa làm/đánh dấu, banner tiếp tục bài dở,
+  Part 7 tab Bài đọc/Câu hỏi trên mobile, hết giờ tự nộp.
+- **Chấm điểm ước lượng thang 990** tách Listening/Reading (ghi rõ mini test độ
+  tin cậy thấp hơn đề đầy đủ), đúng x/y từng Part, một CTA luyện Part gỡ điểm
+  nhanh nhất, chữa bài mặc định lọc câu sai + đánh dấu kèm tiến độ đã chữa,
+  thêm từ vào SRS một chạm.
 - **Luyện từng Part 1–7** (58 câu), ngữ pháp theo chủ điểm, mốc qua Part khi
   30 câu gần nhất đúng ≥ 67%.
-- **Từ vựng SRS**: 74 từ theo chủ đề, giỏ từ, 20 từ mới/ngày (chỉnh được),
-  học Anh–Việt và Việt–Anh, lịch ôn giãn cách, từ hay quên.
-- **Nghe chép chính tả**: 18 câu, TTS chỉnh tốc độ, ẩn 30%/50%/cả câu, chấm từng chữ.
+- **Từ vựng SRS**: 74 từ theo chủ đề, giỏ từ, buổi học 5/10/20 thẻ (mặc định 10),
+  phân biệt từ mới/ôn lại, 4 mức Học lại/Khó/Tốt/Dễ kèm khoảng lặp dự kiến,
+  hoàn tác lần chấm, học Anh–Việt và Việt–Anh, từ hay quên.
+- **Nghe chép chính tả**: 18 câu, TTS chỉnh tốc độ, nghe lại ~3 giây cuối,
+  ẩn 30%/50%/cả câu, chấm từng chữ.
 - **Speaking Part 1–5 / Writing Part 1–3**: 10 + 9 đề, ghi âm/nghe lại nếu trình duyệt
-  hỗ trợ, chấm **mô phỏng rule-based** (không phải AI thật).
+  hỗ trợ, **chấm thử rule-based** hiển thị khoảng điểm (không phải AI thật).
 - **Dashboard**: streak, lịch sử điểm, độ chính xác theo Part, mục tiêu điểm/ngày thi.
 - **Blog lộ trình**: 6 bài tự viết.
 - **Admin local**: thống kê, export JSON, import từ vựng JSON/CSV có xem trước, audit log.
