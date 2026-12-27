@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOEIC Sprint — Luyện TOEIC 650</title>
+<meta name="description" content="Luyện thi TOEIC: thi thử chấm thang 990 ước lượng, luyện từng Part, từ vựng SRS, nghe chép chính tả, Speaking/Writing mock.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="brand" data-nav="home" aria-label="TOEIC Sprint trang chủ">
+    <span class="brand-mark" aria-hidden="true">TS</span>
+    <span class="brand-text">TOEIC <strong>Sprint</strong><small>Luyện TOEIC 650</small></span>
+  </button>
+  <nav class="topnav" aria-label="Điều hướng chính">
+    <button data-nav="tests">Thi thử</button>
+    <button data-nav="practice">Luyện Part</button>
+    <button data-nav="vocab">Từ vựng</button>
+    <button data-nav="dictation">Nghe chép</button>
+    <button data-nav="speaking">Nói &amp; Viết</button>
+    <button data-nav="dashboard">Tiến độ</button>
+    <button data-nav="blog">Lộ trình</button>
+  </nav>
+  <div class="streak-pill" id="streakPill" title="Chuỗi ngày học">🔥 0</div>
+</header>
+
+<main id="app" tabindex="-1"></main>
+
+<nav class="bottomnav" aria-label="Điều hướng di động">
+  <button data-nav="home"><span>⌂</span>Trang chủ</button>
+  <button data-nav="tests"><span>▤</span>Thi thử</button>
+  <button data-nav="practice"><span>✎</span>Luyện Part</button>
+  <button data-nav="vocab"><span>🂡</span>Từ vựng</button>
+  <button data-nav="dashboard"><span>◔</span>Tiến độ</button>
+</nav>
+
+<footer class="footer">
+  <p>TOEIC Sprint — nội dung mẫu tự viết để luyện tập. Không liên kết với ETS; điểm hiển thị là điểm ước lượng, không phải điểm thi chính thức.</p>
+  <button class="linklike" data-nav="admin">Quản trị (bản local)</button>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="content.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
